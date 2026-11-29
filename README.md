@@ -90,3 +90,7 @@ uv run python scripts/run_cli.py ../data/your_song.flac
 
 - **Backend**: FastAPI, PyTorch (CUDA), `audio-separator` (`BS-RoFormer`), `demucs` (`htdemucs_6s`), `beat_this`, `transformers` (`puar-playground/btc-chord`), `torchfcpe`, `transkun`, `music21`, `librosa`
 - **Frontend**: React 18, TypeScript, Vite 5, `opensheetmusicdisplay` (OSMD), `lucide-react`
+
+## License
+
+This project is licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see the [LICENSE](./LICENSE) file for details.

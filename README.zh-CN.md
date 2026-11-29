@@ -90,3 +90,7 @@ uv run python scripts/run_cli.py ../data/your_song.flac
 
 - **后端**：FastAPI、PyTorch (CUDA)、`audio-separator` (`BS-RoFormer`)、`demucs` (`htdemucs_6s`)、`beat_this`、`transformers` (`puar-playground/btc-chord`)、`torchfcpe`、`transkun`、`music21`、`librosa`
 - **前端**：React 18、TypeScript、Vite 5、`opensheetmusicdisplay` (OSMD)、`lucide-react`
+
+## 开源协议
+
+本项目采用 **GNU Affero General Public License v3.0 (AGPL-3.0)** 协议开源，详见 [LICENSE](./LICENSE) 文件。
