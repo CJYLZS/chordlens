@@ -1,4 +1,5 @@
 import React from 'react'
+import { useI18n } from '../i18n'
 import { ChordEvent, MeasureTiming } from '../types'
 
 interface ChordTimelineProps {
@@ -8,13 +9,6 @@ interface ChordTimelineProps {
   onSeekMeasure: (m: MeasureTiming) => void
   onSelectLoop: (measureNum: number) => void
   onClearLoop: () => void
-}
-
-const INV_LABELS: Record<string, string> = {
-  '1st': '一转',
-  '2nd': '二转',
-  '3rd': '三转',
-  slash: '斜杠',
 }
 
 function renderChordSymbol(c: ChordEvent) {
@@ -38,6 +32,7 @@ export const ChordTimeline: React.FC<ChordTimelineProps> = ({
   onSelectLoop,
   onClearLoop,
 }) => {
+  const { t } = useI18n()
   const totalChords = measures.reduce((acc, m) => acc + m.chords.length, 0)
   const inversionCount = measures.reduce(
     (acc, m) => acc + m.chords.filter((c) => c.symbol.includes('/') || !!c.inversion).length,
@@ -48,14 +43,14 @@ export const ChordTimeline: React.FC<ChordTimelineProps> = ({
     <div className="card">
       <div className="sheet-toolbar">
         <div>
-          <strong style={{ fontSize: 15 }}>和弦进行总览（按小节）</strong>
+          <strong style={{ fontSize: 15 }}>{t.chordGridTitle}</strong>
           <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 10 }}>
-            共 {totalChords} 个和弦 · 含 {inversionCount} 个转位/斜杠低音 · 单击跳转 · Shift+单击设 A-B 循环
+            {t.chordGridSummary(totalChords, inversionCount)}
           </span>
         </div>
         {loopRange && (
           <button className="btn btn-active" onClick={onClearLoop}>
-            循环第 {loopRange[0]}–{loopRange[1]} 小节（点击清除）
+            {t.loopBadge(loopRange[0], loopRange[1])}
           </button>
         )}
       </div>
@@ -91,8 +86,8 @@ export const ChordTimeline: React.FC<ChordTimelineProps> = ({
                     <span key={idx} className="chord-item">
                       {renderChordSymbol(c)}
                       {c.roman && <span className="chord-roman">{c.roman}</span>}
-                      {c.inversion && INV_LABELS[c.inversion] && (
-                        <span className="chord-inv-badge">{INV_LABELS[c.inversion]}</span>
+                      {c.inversion && t.invLabels[c.inversion] && (
+                        <span className="chord-inv-badge">{t.invLabels[c.inversion]}</span>
                       )}
                     </span>
                   ))

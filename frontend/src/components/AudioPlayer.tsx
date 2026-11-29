@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { Pause, Play, Repeat } from 'lucide-react'
+import { useI18n } from '../i18n'
 import { AudioUrls, ChordEvent, MeasureTiming } from '../types'
 
 export type StemTrack = 'original' | 'vocals' | 'strings' | 'piano' | 'accompaniment'
@@ -48,6 +49,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
   onClearLoop,
   seekRequest,
 }) => {
+  const { t } = useI18n()
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const lastStemRef = useRef<StemTrack>(activeStem)
 
@@ -145,14 +147,14 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
         <div className="now-chord-box">
           <div className="now-chord-symbol">{currentChord ? currentChord.symbol : '—'}</div>
           <div className="now-chord-sub">
-            <div>{currentChord?.roman ? `级数：${currentChord.roman}` : '等待播放'}</div>
-            <div>第 {currentMeasure} 小节</div>
+            <div>{currentChord?.roman ? t.romanLabel(currentChord.roman) : t.waitingPlayback}</div>
+            <div>{t.measureLabel(currentMeasure)}</div>
           </div>
         </div>
 
         <div className="player-center">
           <div className="player-controls">
-            <button className="play-btn" onClick={togglePlay} title="播放 / 暂停">
+            <button className="play-btn" onClick={togglePlay} title={t.playPauseTitle}>
               {isPlaying ? <Pause size={18} /> : <Play size={18} />}
             </button>
             <input
@@ -176,7 +178,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
 
         <div className="player-right">
           {loopRange && (
-            <button className="dark-pill active" onClick={onClearLoop} title="点击取消循环">
+            <button className="dark-pill active" onClick={onClearLoop} title={t.clearLoopTitle}>
               <Repeat size={12} style={{ marginRight: 4, verticalAlign: 'middle' }} />
               M{loopRange[0]}–{loopRange[1]}
             </button>
@@ -186,14 +188,14 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             className={`dark-pill ${activeStem === 'original' ? 'active' : ''}`}
             onClick={() => onStemChange('original')}
           >
-            原曲
+            {t.stemOriginal}
           </button>
           {audioUrls.vocals && (
             <button
               className={`dark-pill ${activeStem === 'vocals' ? 'active' : ''}`}
               onClick={() => onStemChange('vocals')}
             >
-              人声
+              {t.stemVocals}
             </button>
           )}
           {audioUrls.strings && (
@@ -201,7 +203,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               className={`dark-pill ${activeStem === 'strings' ? 'active' : ''}`}
               onClick={() => onStemChange('strings')}
             >
-              弦乐
+              {t.stemStrings}
             </button>
           )}
           {audioUrls.piano && (
@@ -209,7 +211,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               className={`dark-pill ${activeStem === 'piano' ? 'active' : ''}`}
               onClick={() => onStemChange('piano')}
             >
-              钢琴
+              {t.stemPiano}
             </button>
           )}
           {audioUrls.accompaniment && (
@@ -217,7 +219,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
               className={`dark-pill ${activeStem === 'accompaniment' ? 'active' : ''}`}
               onClick={() => onStemChange('accompaniment')}
             >
-              纯伴奏
+              {t.stemAccompaniment}
             </button>
           )}
 
@@ -225,7 +227,7 @@ export const AudioPlayer: React.FC<AudioPlayerProps> = ({
             className="dark-pill"
             value={playbackRate}
             onChange={(e) => onRateChange(Number(e.target.value))}
-            title="变速不变调"
+            title={t.playbackRateTitle}
           >
             <option value={0.5}>0.5x</option>
             <option value={0.75}>0.75x</option>

@@ -1,14 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { Music, Upload, Sparkles, RefreshCw } from 'lucide-react'
+import { Globe, Music, Upload, Sparkles, RefreshCw } from 'lucide-react'
 import { analyzeSample, analyzeUpload, fetchHealth, fetchJob, fetchSamples } from './api'
 import { AudioPlayer, StemTrack } from './components/AudioPlayer'
 import { ChordTimeline } from './components/ChordTimeline'
 import { SelectedPart, SheetViewer } from './components/SheetViewer'
+import { useI18n } from './i18n'
 import { AnalysisResult, ChordEvent, JobStatus, MeasureTiming, SampleFile } from './types'
 
 type ViewMode = 'sheet' | 'chords'
 
 export default function App() {
+  const { locale, toggleLocale, t, getPartLabel } = useI18n()
   const [backendInfo, setBackendInfo] = useState<{ online: boolean; device: string }>({
     online: false,
     device: '',
@@ -83,7 +85,7 @@ export default function App() {
         applyResult(job.result)
       }
     } catch (err) {
-      alert(`启动分析失败：${err instanceof Error ? err.message : String(err)}`)
+      alert(t.alertStartFailed(err instanceof Error ? err.message : String(err)))
     }
   }
 
@@ -97,7 +99,7 @@ export default function App() {
         applyResult(job.result)
       }
     } catch (err) {
-      alert(`上传失败：${err instanceof Error ? err.message : String(err)}`)
+      alert(t.alertUploadFailed(err instanceof Error ? err.message : String(err)))
     } finally {
       e.target.value = ''
     }
@@ -142,14 +144,26 @@ export default function App() {
         <div className="brand">
           <Music size={22} color="#2c5282" />
           <span>ChordLens</span>
-          <span className="brand-badge">五线谱 · 多声部旋律 · 和弦学习</span>
+          <span className="brand-badge">{t.brandBadge}</span>
         </div>
 
-        <div className="status-pill">
-          <span className={`status-dot ${backendInfo.online ? '' : 'offline'}`} />
-          {backendInfo.online
-            ? `后端在线 · 推理设备: ${backendInfo.device.toUpperCase()}`
-            : '后端未连接 (请启动 FastAPI)'}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <button
+            className="btn"
+            onClick={toggleLocale}
+            title={locale === 'zh' ? 'Switch to English' : '切换为简体中文'}
+            style={{ padding: '5px 10px', fontSize: 12 }}
+          >
+            <Globe size={14} />
+            {locale === 'zh' ? 'EN' : '中文'}
+          </button>
+
+          <div className="status-pill">
+            <span className={`status-dot ${backendInfo.online ? '' : 'offline'}`} />
+            {backendInfo.online
+              ? t.backendOnline(backendInfo.device.toUpperCase())
+              : t.backendOffline}
+          </div>
         </div>
       </header>
 
@@ -158,10 +172,10 @@ export default function App() {
           <div className="controls-row">
             <div className="sample-list">
               <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-muted)' }}>
-                测试音频 (data/)：
+                {t.sampleAudioLabel}
               </span>
               {samples.length === 0 ? (
-                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>未检测到音频文件</span>
+                <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t.noSampleAudio}</span>
               ) : (
                 samples.map((s) => (
                   <button
@@ -189,7 +203,7 @@ export default function App() {
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload size={14} />
-                上传音乐文件
+                {t.uploadAudio}
               </button>
             </div>
 
@@ -198,21 +212,21 @@ export default function App() {
                 className="select-input"
                 value={mode}
                 onChange={(e) => setMode(e.target.value as 'auto' | 'vocal' | 'instrumental')}
-                title="曲风/人声路由策略"
+                title={t.routingTitle}
               >
-                <option value="auto">智能路由（自动区分人声/纯器乐）</option>
-                <option value="vocal">强制包含人声声部</option>
-                <option value="instrumental">强制纯音乐/交响模式</option>
+                <option value="auto">{t.routingAuto}</option>
+                <option value="vocal">{t.routingVocal}</option>
+                <option value="instrumental">{t.routingInstrumental}</option>
               </select>
 
               <select
                 className="select-input"
                 value={slotsPerBeat}
                 onChange={(e) => setSlotsPerBeat(Number(e.target.value))}
-                title="谱面节奏简化程度"
+                title={t.gridTitle}
               >
-                <option value={2}>简洁学习谱（八分音符网格）</option>
-                <option value={4}>精细旋律谱（十六分音符网格）</option>
+                <option value={2}>{t.gridSimple}</option>
+                <option value={4}>{t.gridFine}</option>
               </select>
 
               {result && samples.some((s) => s.title === result.metadata.title) && (
@@ -223,10 +237,10 @@ export default function App() {
                     const found = samples.find((s) => s.title === result.metadata.title)
                     if (found) handleRunSample(found.filename, true)
                   }}
-                  title="忽略缓存，按当前设置重新分析"
+                  title={t.reanalyzeTitle}
                 >
                   <RefreshCw size={13} />
-                  重新分析
+                  {t.reanalyze}
                 </button>
               )}
             </div>
@@ -242,7 +256,10 @@ export default function App() {
                 <div className="progress-bar-fill" style={{ width: `${activeJob.progress}%` }} />
               </div>
               {activeJob.error && (
-                <div style={{ color: '#b91c1c', fontSize: 13 }}>错误：{activeJob.error}</div>
+                <div style={{ color: '#b91c1c', fontSize: 13 }}>
+                  {t.errorPrefix}
+                  {activeJob.error}
+                </div>
               )}
             </div>
           )}
@@ -256,28 +273,33 @@ export default function App() {
                   <h2 style={{ margin: '0 0 6px 0', fontSize: 20 }}>{result.metadata.title}</h2>
                   <div className="meta-tags">
                     <span className="meta-tag">
-                      调性：<strong>{result.metadata.key_signature}</strong>
+                      {t.metaKey}
+                      <strong>{result.metadata.key_signature}</strong>
                     </span>
                     <span className="meta-tag">
-                      速度：<strong>{result.metadata.bpm} BPM</strong>
+                      {t.metaTempo}
+                      <strong>{result.metadata.bpm} BPM</strong>
                     </span>
                     <span className="meta-tag">
-                      拍号：<strong>{result.metadata.time_signature}</strong>
+                      {t.metaMeter}
+                      <strong>{result.metadata.time_signature}</strong>
                     </span>
                     <span className="meta-tag">
-                      小节数：<strong>{result.metadata.measure_count}</strong>
+                      {t.metaMeasures}
+                      <strong>{result.metadata.measure_count}</strong>
                     </span>
                     <span className="meta-tag">
-                      活跃声部：
+                      {t.metaActiveParts}
                       <strong>
                         {(result.parts || [])
                           .filter((p) => p.active)
-                          .map((p) => p.label)
-                          .join(' / ') || '主旋律'}
+                          .map((p) => getPartLabel(p.id, p.label))
+                          .join(' / ') || t.metaLeadFallback}
                       </strong>
                     </span>
                     <span className="meta-tag">
-                      和弦模型：<strong>{result.metadata.chord_model}</strong>
+                      {t.metaChordModel}
+                      <strong>{result.metadata.chord_model}</strong>
                     </span>
                   </div>
                 </div>
@@ -287,13 +309,13 @@ export default function App() {
                     className={`view-tab ${viewMode === 'sheet' ? 'active' : ''}`}
                     onClick={() => setViewMode('sheet')}
                   >
-                    五线谱
+                    {t.tabSheet}
                   </button>
                   <button
                     className={`view-tab ${viewMode === 'chords' ? 'active' : ''}`}
                     onClick={() => setViewMode('chords')}
                   >
-                    和弦网格
+                    {t.tabChords}
                   </button>
                 </div>
               </div>
@@ -329,11 +351,9 @@ export default function App() {
           <section className="card" style={{ textAlign: 'center', padding: '56px 24px', color: 'var(--text-muted)' }}>
             <Music size={42} style={{ opacity: 0.35, marginBottom: 12 }} />
             <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text)', marginBottom: 6 }}>
-              选择上方测试音频（Snow / Themes）或上传一首音乐开始分析
+              {t.emptyTitle}
             </div>
-            <div style={{ fontSize: 13 }}>
-              系统将自动在 GPU 上完成 6 轨声部分离（人声 / 弦乐 / 钢琴 / 低音）、节拍规整、转位和弦识别与乐句化五线谱生成。
-            </div>
+            <div style={{ fontSize: 13 }}>{t.emptyDesc}</div>
           </section>
         )}
       </main>

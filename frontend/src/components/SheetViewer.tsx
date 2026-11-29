@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay'
 import { Download, Layers, ZoomIn, ZoomOut } from 'lucide-react'
+import { useI18n } from '../i18n'
 import { MeasureTiming, PartInfo } from '../types'
 
 export type SelectedPart = 'all' | 'vocals' | 'strings' | 'piano'
@@ -26,6 +27,7 @@ export const SheetViewer: React.FC<SheetViewerProps> = ({
   isPlaying,
   title,
 }) => {
+  const { t, getPartLabel } = useI18n()
   const containerRef = useRef<HTMLDivElement | null>(null)
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null)
   const lastCursorMeasureRef = useRef<number>(-1)
@@ -97,7 +99,7 @@ export const SheetViewer: React.FC<SheetViewerProps> = ({
         osmdRef.current = osmd
       } catch (err) {
         if (!cancelled) {
-          setError(err instanceof Error ? err.message : '乐谱渲染失败')
+          setError(err instanceof Error ? err.message : t.sheetRenderFailed)
         }
       } finally {
         if (!cancelled) setLoading(false)
@@ -176,42 +178,45 @@ export const SheetViewer: React.FC<SheetViewerProps> = ({
             }}
           >
             <Layers size={15} />
-            声部切换：
+            {t.partSwitchLabel}
           </span>
           <button
             className={`btn ${selectedPart === 'all' ? 'btn-active' : ''}`}
             onClick={() => onSelectPart('all')}
           >
-            合谱（全部活跃声部）
+            {t.partAll}
           </button>
-          {parts.map((p) => (
-            <button
-              key={p.id}
-              className={`btn ${selectedPart === p.id ? 'btn-active' : ''}`}
-              disabled={!p.active || !p.musicxml_url}
-              onClick={() => onSelectPart(p.id)}
-              title={
-                p.active
-                  ? `${p.label}声部（提取 ${p.note_count} 个乐句音符，能量占比 ${(p.energy_ratio * 100).toFixed(0)}%）`
-                  : `本曲未检测到明显的${p.label}声部`
-              }
-            >
-              {p.label}
-              <span style={{ fontSize: 11, opacity: 0.72 }}>
-                {p.active ? `(${p.note_count})` : '(无)'}
-              </span>
-            </button>
-          ))}
-          {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>渲染中...</span>}
+          {parts.map((p) => {
+            const label = getPartLabel(p.id, p.label)
+            return (
+              <button
+                key={p.id}
+                className={`btn ${selectedPart === p.id ? 'btn-active' : ''}`}
+                disabled={!p.active || !p.musicxml_url}
+                onClick={() => onSelectPart(p.id)}
+                title={
+                  p.active
+                    ? t.partActiveTooltip(label, p.note_count, (p.energy_ratio * 100).toFixed(0))
+                    : t.partInactiveTooltip(label)
+                }
+              >
+                {label}
+                <span style={{ fontSize: 11, opacity: 0.72 }}>
+                  {p.active ? `(${p.note_count})` : t.partNone}
+                </span>
+              </button>
+            )
+          })}
+          {loading && <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{t.rendering}</span>}
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
           <button
             className={`btn ${autoFollow ? 'btn-active' : ''}`}
             onClick={() => setAutoFollow((v) => !v)}
-            title="播放时自动滚动跟随乐谱光标"
+            title={t.cursorFollowTitle}
           >
-            {autoFollow ? '光标跟随：开' : '光标跟随：关'}
+            {autoFollow ? t.cursorFollowOn : t.cursorFollowOff}
           </button>
           <button
             className="btn"
@@ -235,14 +240,15 @@ export const SheetViewer: React.FC<SheetViewerProps> = ({
             style={{ textDecoration: 'none' }}
           >
             <Download size={14} />
-            导出 MusicXML
+            {t.exportMusicxml}
           </a>
         </div>
       </div>
 
       {error && (
         <div style={{ color: '#b91c1c', padding: 12, fontSize: 13 }}>
-          乐谱渲染出错：{error}
+          {t.sheetRenderError}
+          {error}
         </div>
       )}
 
