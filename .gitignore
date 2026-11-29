@@ -1,0 +1,13 @@
+backend/.venv/
+backend/outputs/
+backend/__pycache__/
+**/__pycache__/
+*.pyc
+frontend/node_modules/
+frontend/dist/
+data/
+*.flac
+*.wav
+*.mp3
+.env
+.DS_Store
