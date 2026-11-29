@@ -7,7 +7,7 @@ import librosa
 import numpy as np
 import soundfile as sf
 import torch
-from scipy.ndimage import median_filter
+from scipy.ndimage import median_filter, uniform_filter1d
 
 from app.config import DEVICE
 
@@ -79,6 +79,8 @@ def _extract_with_fcpe(
     same_pitch_gap: float = 0.15,
     legato_gap: float = 0.22,
     median_win: int = 7,
+    fcpe_threshold: float = 0.008,
+    adaptive_dynamic: bool = False,
 ) -> list[NoteEvent]:
     """
     High-precision monophonic singing/strings melody transcription using FCPE (CUDA).
@@ -107,7 +109,7 @@ def _extract_with_fcpe(
                 wav_t,
                 sr=sr,
                 decoder_mode="local_argmax",
-                threshold=0.008,
+                threshold=fcpe_threshold,
                 f0_min=f0_min,
                 f0_max=f0_max,
                 interp_uv=False,
@@ -118,7 +120,7 @@ def _extract_with_fcpe(
     f0 = np.concatenate(f0_chunks, axis=0)
     n_frames = len(f0)
 
-    # Strict energy mask aligned to 10ms frames so gated silent intros produce ZERO notes
+    # Energy mask aligned to 10ms frames (adaptive local window for wide-dynamic orchestral strings)
     rms = librosa.feature.rms(y=y, frame_length=hop_size * 4, hop_length=hop_size)[0]
     min_len = min(n_frames, len(rms))
     f0 = f0[:min_len]
@@ -127,7 +129,13 @@ def _extract_with_fcpe(
     nonzero_rms = rms[rms > 1e-4]
     if len(nonzero_rms) == 0:
         return []
-    energy_thresh = max(float(np.percentile(nonzero_rms, 15)) * 0.6, 1e-3)
+    if adaptive_dynamic:
+        # Local 6-second sliding energy floor so quiet pp orchestral passages are preserved
+        local_env = uniform_filter1d(rms, size=600)
+        global_floor = max(float(np.percentile(nonzero_rms, 8)) * 0.45, 6e-4)
+        energy_thresh = np.maximum(local_env * 0.18, global_floor)
+    else:
+        energy_thresh = max(float(np.percentile(nonzero_rms, 15)) * 0.6, 1e-3)
 
     voiced = (f0 > f0_min * 0.95) & (f0 < f0_max * 1.05) & (rms >= energy_thresh)
     midi_float = np.zeros(min_len, dtype=np.float32)
@@ -214,7 +222,7 @@ def _run_transkun_raw(wav_path: Path) -> list[NoteEvent]:
         vel = float(getattr(n, "velocity", 64))
         start_t = float(n.start)
         end_t = float(n.end)
-        if 28 <= pitch <= 103 and vel >= 24 and (end_t - start_t) >= 0.07:
+        if 28 <= pitch <= 103 and vel >= 20 and (end_t - start_t) >= 0.055:
             raw_notes.append(
                 NoteEvent(
                     start=start_t,
@@ -288,13 +296,13 @@ def extract_piano_grand_staff(
             lead_notes=lead,
         )
 
-    rh_raw = [n for n in all_notes if 60 <= n.midi <= 96 and n.confidence >= 0.28]
-    lh_raw = [n for n in all_notes if 36 <= n.midi <= 59 and n.confidence >= 0.26]
+    rh_raw = [n for n in all_notes if 57 <= n.midi <= 96 and n.confidence >= 0.22]
+    lh_raw = [n for n in all_notes if 36 <= n.midi <= 59 and n.confidence >= 0.22]
 
     # 1. Right Hand: extract polished lead melody, then attach chord-constrained harmony tones
     rh_lead = _polish_melody_phrases(
         _skyline_select(rh_raw) if rh_raw else [],
-        min_note_sec=0.11,
+        min_note_sec=0.06,
         same_pitch_gap=0.14,
         legato_gap=0.18,
         max_legato_interval=9,
@@ -353,12 +361,12 @@ def extract_piano_grand_staff(
 
         # Check if piano is genuinely playing in this chord slot (either LH or RH active)
         slot_lh = [
-            n for n in lh_raw if min(n.end, c.end) - max(n.start, c.start) >= 0.08
+            n for n in lh_raw if min(n.end, c.end) - max(n.start, c.start) >= 0.05
         ]
         slot_rh = [
-            n for n in rh_raw if min(n.end, c.end) - max(n.start, c.start) >= 0.08
+            n for n in rh_raw if min(n.end, c.end) - max(n.start, c.start) >= 0.05
         ]
-        if not slot_lh and len(slot_rh) < 2:
+        if not slot_lh and not slot_rh:
             continue
 
         # Choose natural bass octave (C2=36 .. B3=59) closest to detected LH register (default ~45 = A2)
@@ -533,10 +541,12 @@ def extract_melody(
             f0_max=2093.0,  # C7
             min_midi=55,
             max_midi=96,
-            min_note_sec=0.12,
+            min_note_sec=0.09,
             same_pitch_gap=0.18,
             legato_gap=0.24,
             median_win=7,
+            fcpe_threshold=0.005,
+            adaptive_dynamic=True,
         )
 
     # Default: vocals

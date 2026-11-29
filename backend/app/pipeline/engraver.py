@@ -303,10 +303,6 @@ def _build_chordal_part_stream(
                 if abs(grid_midis[s - 1][-1] - grid_midis[s + 1][-1]) <= 9:
                     grid_midis[s] = grid_midis[s - 1]
                     grid_onset[s] = False
-        for s in range(1, total_slots - 1):
-            if grid_midis[s] is not None and grid_midis[s - 1] is None and grid_midis[s + 1] is None:
-                grid_midis[s] = None
-                grid_onset[s] = False
 
     m21_tonic = chord_res.key_tonic.replace("b", "-")
     key_obj = key.Key(m21_tonic, chord_res.key_mode)

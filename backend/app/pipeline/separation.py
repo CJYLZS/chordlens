@@ -13,7 +13,11 @@ from app.pipeline.audio_io import wav_to_mp3
 
 _DEMUCS_MODEL = None
 _ROFORMER_SEP = None
+_ROFORMER_6S_BUNDLE = None
 ROFORMER_MODEL_FILE = "model_bs_roformer_ep_317_sdr_12.9755.ckpt"
+ROFORMER_6S_CKPT = "BS-Rofo-SW-Fixed.ckpt"
+ROFORMER_6S_YAML = "BS-Rofo-SW-Fixed.yaml"
+ROFORMER_6S_REPO = "FractalSurfer/BS-RoFormer-SW-6stem"
 MODEL_CACHE_DIR = OUTPUT_DIR / "_models" / "audio-separator"
 MODEL_CACHE_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -62,6 +66,88 @@ def _get_roformer_separator(output_dir: Path):
     else:
         _ROFORMER_SEP.output_dir = str(output_dir)
     return _ROFORMER_SEP
+
+
+def _get_roformer_6s_model():
+    """
+    Load BS-RoFormer-SW 6-stem model (MVSEP Piano SDR ~7.8 dB vs HTDemucs-6s ~2.2 dB).
+    Outputs ['bass', 'drums', 'other', 'vocals', 'guitar', 'piano'] in memory.
+    """
+    global _ROFORMER_6S_BUNDLE
+    if _ROFORMER_6S_BUNDLE is None:
+        import inspect
+        import yaml
+        from audio_separator.separator.uvr_lib_v5.roformer.bs_roformer import BSRoformer
+
+        ckpt_path = MODEL_CACHE_DIR / ROFORMER_6S_CKPT
+        yaml_path = MODEL_CACHE_DIR / ROFORMER_6S_YAML
+
+        if not ckpt_path.exists() or not yaml_path.exists():
+            from huggingface_hub import hf_hub_download
+
+            hf_hub_download(ROFORMER_6S_REPO, ROFORMER_6S_YAML, local_dir=str(MODEL_CACHE_DIR))
+            hf_hub_download(ROFORMER_6S_REPO, ROFORMER_6S_CKPT, local_dir=str(MODEL_CACHE_DIR))
+
+        with open(yaml_path, "r", encoding="utf-8") as f:
+            cfg = yaml.load(f, Loader=yaml.FullLoader)
+
+        valid_params = set(inspect.signature(BSRoformer.__init__).parameters.keys())
+        model_cfg = {k: v for k, v in cfg["model"].items() if k in valid_params}
+        model = BSRoformer(**model_cfg)
+
+        ckpt = torch.load(str(ckpt_path), map_location="cpu", weights_only=True)
+        state = ckpt.get("state_dict", ckpt) if isinstance(ckpt, dict) else ckpt
+        model.load_state_dict(state, strict=True)
+        model.to(DEVICE).eval()
+
+        instruments = list(cfg["training"]["instruments"])
+        chunk_size = int(cfg["audio"].get("chunk_size", 588800))
+        _ROFORMER_6S_BUNDLE = (model, instruments, chunk_size)
+
+    return _ROFORMER_6S_BUNDLE
+
+
+def _separate_6stem_bs_roformer(inst_audio: np.ndarray) -> dict[str, np.ndarray]:
+    """
+    Run Hamming-windowed overlap-add 6-stem separation with BS-RoFormer-SW on GPU.
+    Input: (T, 2) float32 stereo audio at 44.1 kHz.
+    Returns dict mapping stem name -> (T, 2) float32 numpy array.
+    """
+    from scipy import signal
+
+    model, instruments, chunk_size = _get_roformer_6s_model()
+    mix = torch.from_numpy(inst_audio.T.astype(np.float32))  # (2, T)
+    orig_len = mix.shape[1]
+
+    # Pad if track is shorter than one chunk
+    if orig_len < chunk_size:
+        pad = chunk_size - orig_len
+        mix = torch.nn.functional.pad(mix, (0, pad))
+
+    total_len = mix.shape[1]
+    step = chunk_size // 2  # overlap = 2
+    window = torch.tensor(signal.windows.hamming(chunk_size), dtype=torch.float32)
+
+    n_stems = len(instruments)
+    result = torch.zeros((n_stems, 2, total_len), dtype=torch.float32)
+    counter = torch.zeros((1, 1, total_len), dtype=torch.float32)
+
+    starts = list(range(0, max(1, total_len - chunk_size + 1), step))
+    if starts[-1] + chunk_size < total_len:
+        starts.append(total_len - chunk_size)
+
+    with torch.inference_mode():
+        for start in starts:
+            part = mix[:, start : start + chunk_size].unsqueeze(0).to(DEVICE)
+            out = model(part)[0].float().cpu()  # (n_stems, 2, chunk_size)
+            result[:, :, start : start + chunk_size] += out * window
+            counter[:, :, start : start + chunk_size] += window
+
+    separated = (result / counter.clamp(min=1e-8))[:, :, :orig_len].numpy()
+    if DEVICE == "cuda":
+        torch.cuda.empty_cache()
+
+    return {name: separated[i].T for i, name in enumerate(instruments)}
 
 
 def _get_demucs_model():
@@ -161,9 +247,9 @@ def separate_and_route(
 
     vocals_wav = work_dir / "vocals_v2.wav"
     accomp_wav = work_dir / "accompaniment_v2.wav"
-    strings_wav = work_dir / "strings_v2.wav"
-    piano_wav = work_dir / "piano_v2.wav"
-    bass_wav = work_dir / "bass_v2.wav"
+    strings_wav = work_dir / "strings_v3.wav"
+    piano_wav = work_dir / "piano_v3.wav"
+    bass_wav = work_dir / "bass_v3.wav"
 
     audio_np, sr = sf.read(str(wav_44k_path), dtype="float32")
     if audio_np.ndim == 1:
@@ -171,11 +257,10 @@ def separate_and_route(
     mix_mono = audio_np.mean(axis=1)
     mix_rms = float(np.sqrt(np.mean(mix_mono**2)) + 1e-8)
 
-    all_exist = all(
-        p.exists() for p in (vocals_wav, accomp_wav, strings_wav, piano_wav, bass_wav)
-    )
+    stage1_exist = vocals_wav.exists() and accomp_wav.exists()
+    stage2_exist = strings_wav.exists() and piano_wav.exists() and bass_wav.exists()
 
-    if not all_exist:
+    if not stage1_exist:
         # --- Stage 1: BS-RoFormer vocal/instrumental separation ---
         roformer_dir = work_dir / "_roformer_tmp"
         roformer_dir.mkdir(parents=True, exist_ok=True)
@@ -224,41 +309,63 @@ def separate_and_route(
                 f.unlink(missing_ok=True)
             except Exception:
                 pass
+    else:
+        vocals_audio, _ = sf.read(str(vocals_wav), dtype="float32")
+        inst_audio, inst_sr = sf.read(str(accomp_wav), dtype="float32")
+        if inst_audio.ndim == 1:
+            inst_audio = np.stack([inst_audio, inst_audio], axis=-1)
 
-        # --- Stage 2: HTDemucs-6s on pure instrumental (no vocal bleed!) ---
-        demucs_model = _get_demucs_model()
-        wav_tensor = torch.from_numpy(inst_audio.T).unsqueeze(0).to(DEVICE)
-        with torch.no_grad():
-            sources = apply_model(
-                demucs_model,
-                wav_tensor,
-                device=DEVICE,
-                shifts=1,
-                split=True,
-                overlap=0.25,
-                progress=False,
-            )[0]
+    if not stage2_exist:
+        # --- Stage 2: BS-RoFormer-SW 6-stem on pure instrumental (fallback to HTDemucs-6s) ---
+        try:
+            stems_6s = _separate_6stem_bs_roformer(inst_audio)
+            strings_raw = stems_6s["other"]
+            piano_raw = stems_6s["piano"]
+            bass_audio = stems_6s["bass"]
+        except Exception as exc:
+            print(f"[separation] BS-RoFormer-SW unavailable ({exc}), falling back to HTDemucs-6s.")
+            demucs_model = _get_demucs_model()
+            wav_tensor = torch.from_numpy(inst_audio.T).unsqueeze(0).to(DEVICE)
+            with torch.no_grad():
+                sources = apply_model(
+                    demucs_model,
+                    wav_tensor,
+                    device=DEVICE,
+                    shifts=1,
+                    split=True,
+                    overlap=0.25,
+                    progress=False,
+                )[0]
+            source_names = list(demucs_model.sources)
+            sources_np = sources.cpu().numpy()
+            strings_raw = sources_np[source_names.index("other")].T
+            piano_raw = sources_np[source_names.index("piano")].T
+            bass_audio = sources_np[source_names.index("bass")].T
 
-        source_names = list(demucs_model.sources)  # ['drums', 'bass', 'other', 'vocals', 'guitar', 'piano']
-        sources_np = sources.cpu().numpy()
-
-        strings_raw = sources_np[source_names.index("other")].T
-        piano_raw = sources_np[source_names.index("piano")].T
-        bass_audio = sources_np[source_names.index("bass")].T
-
-        # Light gate on strings and piano to suppress low-level bleed in silent sections
+        # Gentle gate on strings/piano to preserve quiet pp orchestral passages and piano attacks
         strings_audio = _apply_noise_gate(
-            strings_raw, sr=inst_sr, mix_rms=mix_rms, rel_mix_db=-28.0, rel_peak_db=-28.0
+            strings_raw,
+            sr=inst_sr,
+            mix_rms=mix_rms,
+            rel_mix_db=-32.0,
+            rel_peak_db=-32.0,
+            min_active_sec=0.10,
+            hangover_sec=0.18,
         )
         piano_audio = _apply_noise_gate(
-            piano_raw, sr=inst_sr, mix_rms=mix_rms, rel_mix_db=-26.0, rel_peak_db=-26.0
+            piano_raw,
+            sr=inst_sr,
+            mix_rms=mix_rms,
+            rel_mix_db=-30.0,
+            rel_peak_db=-30.0,
+            min_active_sec=0.08,
+            hangover_sec=0.16,
         )
 
         sf.write(str(strings_wav), strings_audio, inst_sr, subtype="PCM_16")
         sf.write(str(piano_wav), piano_audio, inst_sr, subtype="PCM_16")
         sf.write(str(bass_wav), bass_audio, inst_sr, subtype="PCM_16")
     else:
-        vocals_audio, _ = sf.read(str(vocals_wav), dtype="float32")
         strings_audio, _ = sf.read(str(strings_wav), dtype="float32")
         piano_audio, _ = sf.read(str(piano_wav), dtype="float32")
 

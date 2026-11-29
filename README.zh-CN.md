@@ -16,7 +16,7 @@ ChordLens 是一款基于 **FastAPI + PyTorch CUDA** 与 **React + OpenSheetMusi
 
 - **两阶段高精度声部分离**
   - **Stage 1**：`BS-RoFormer`（`audio-separator` CUDA）高保真分离人声与纯伴奏，辅以帧级静音门控，彻底消除前奏/间奏乐器串扰。
-  - **Stage 2**：`HTDemucs-6s` 对纯伴奏进一步拆分 **弦乐（Strings）**、**钢琴（Piano）** 与 **低音（Bass）** 声部，支持独立转谱与分轨试听。
+  - **Stage 2**：`BS-RoFormer-SW`（6 轨，MVSEP 钢琴 SDR ~7.8 dB，含 `HTDemucs-6s` 兜底）对纯伴奏进一步拆分 **弦乐（Strings）**、**钢琴（Piano）** 与 **低音（Bass）** 声部，支持独立转谱与分轨试听。
 - **弹性节拍与小节规整**
   - 基于 `beat_this`（CPJKU）提取精确的 Beat / Downbeat，结合节拍去抖补全、拍号推断与 **1D Viterbi 相位追踪**，消除异常碎小节并自然适配交响乐变速（Rubato）。
 - **和弦、转位与调性级数分析**
@@ -36,7 +36,7 @@ ChordLens 是一款基于 **FastAPI + PyTorch CUDA** 与 **React + OpenSheetMusi
 音频输入 (FLAC / MP3 / WAV / M4A)
    │
    ├─► Stage 1: BS-RoFormer (CUDA) + 静音门控   ──► 人声轨 & 纯伴奏轨
-   ├─► Stage 2: HTDemucs-6s (CUDA)              ──► 弦乐 / 钢琴 / 低音分轨
+   ├─► Stage 2: BS-RoFormer-SW 6轨 (CUDA)       ──► 弦乐 / 钢琴 / 低音分轨
    ├─► 节奏追踪: Beat This! + 1D Viterbi 相位    ──► 拍点、强拍、小节网格与 BPM
    ├─► 和弦识别: BTC-Transformer + Bass CQT     ──► 和弦、转位/斜杠、调号与罗马级数
    ├─► 旋律转谱: FCPE (人声/弦乐) + Transkun V2 (钢琴双手大谱表)

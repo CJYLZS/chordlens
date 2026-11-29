@@ -16,7 +16,7 @@ ChordLens is a local GPU-accelerated MIR (Music Information Retrieval) web appli
 
 - **Two-Stage High-Precision Stem Separation**
   - **Stage 1**: `BS-RoFormer` (`audio-separator` on CUDA) cleanly separates vocals from pure instrumental backing, paired with a smooth frame-level noise gate to eliminate intro/interlude bleed.
-  - **Stage 2**: `HTDemucs-6s` splits the clean instrumental into **Strings**, **Piano**, and **Bass** stems for dedicated transcription and isolated playback.
+  - **Stage 2**: `BS-RoFormer-SW` (6-stem, MVSEP Piano SDR ~7.8 dB, with `HTDemucs-6s` fallback) splits the clean instrumental into **Strings**, **Piano**, and **Bass** stems for dedicated transcription and isolated playback.
 - **Elastic Beat & Measure Tracking**
   - Powered by `beat_this` (CPJKU), enhanced with beat regularization, meter inference, and **1D Viterbi downbeat phase tracking** to eliminate irregular micro-bars while naturally handling orchestral rubato.
 - **Chord, Inversion & Roman Numeral Analysis**
@@ -36,7 +36,7 @@ ChordLens is a local GPU-accelerated MIR (Music Information Retrieval) web appli
 Audio Input (FLAC / MP3 / WAV / M4A)
    │
    ├─► Stage 1: BS-RoFormer (CUDA) + Noise Gate ──► Vocals Stem & Clean Instrumental
-   ├─► Stage 2: HTDemucs-6s (CUDA)              ──► Strings, Piano, Bass Stems
+   ├─► Stage 2: BS-RoFormer-SW 6-stem (CUDA)    ──► Strings, Piano, Bass Stems
    ├─► Rhythm:  Beat This! + 1D Viterbi Phase   ──► Beats, Downbeats, Measures, BPM
    ├─► Chords:  BTC-Transformer + Bass CQT      ──► Chords, Inversions/Slashes, Key, Roman Numerals
    ├─► Melody:  FCPE (Vocals/Strings) + Transkun V2 (Piano Grand Staff)
